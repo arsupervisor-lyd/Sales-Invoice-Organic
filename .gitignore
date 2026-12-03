@@ -1,0 +1,11 @@
+# data perusahaan dan rahasia tidak ikut ke GitHub
+customers.json
+*.xlsx
+*.jpg
+*.jpeg
+*.png
+.env
+.streamlit/secrets.toml
+__pycache__/
+.pytest_cache/
+.venv/
