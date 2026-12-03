@@ -7,11 +7,14 @@ sheet `Template` yang sudah terisi.
 
 1. Pasang Python 3.10+, lalu: `pip install -r requirements.txt`
 2. Siapkan `customers.json` (contoh format: `customers.example.json`).
-3. Siapkan Claude API key dari https://platform.claude.com. Pemakaiannya berbayar
-   dan terpisah dari langganan Claude. Isi di sidebar atau variabel `ANTHROPIC_API_KEY`.
+3. Buat Gemini API key di https://aistudio.google.com. Isi di sidebar atau variabel
+   `GEMINI_API_KEY`. Jangan menulis key di dalam kode atau meng-upload-nya ke GitHub.
+   Model bawaan `gemini-3.8-flash`, bisa diganti lewat variabel `GEMINI_MODEL`.
 4. Jalankan: `streamlit run app.py`
 
-Foto invoice dikirim ke Claude API untuk dibaca.
+Foto invoice dikirim ke Gemini API untuk dibaca. Pada paket gratis, Google memakai
+isi kiriman untuk meningkatkan produknya; pada paket berbayar tidak. Untuk invoice
+perusahaan, gunakan paket berbayar (billing aktif).
 
 ## Isi kolom
 

@@ -50,7 +50,7 @@ if not customers:
     st.info("Unggah customers.json di sidebar.")
     st.stop()
 
-api_key = os.environ.get("ANTHROPIC_API_KEY") or st.sidebar.text_input("Claude API key", type="password")
+api_key = os.environ.get("GEMINI_API_KEY") or st.sidebar.text_input("Gemini API key", type="password")
 
 local = HERE / "template.xlsx"
 upload = st.file_uploader("1. Template Excel", type="xlsx",
@@ -60,9 +60,6 @@ files = st.file_uploader("2. Foto proforma invoice (urutan unggah = urutan di Ex
                          type=["jpg", "jpeg", "png", "webp"], accept_multiple_files=True)
 
 if st.button("3. Baca foto", disabled=not (files and api_key)):
-    import anthropic
-
-    client = anthropic.Anthropic(api_key=api_key)
     photos, seen = [], {}
     bar = st.progress(0.0)
     try:
@@ -74,7 +71,7 @@ if st.button("3. Baca foto", disabled=not (files and api_key)):
                 page = seen[digest].model_copy(update={"lines": [], "unclear": []})
                 photos.append(core.Photo(name, page, skip=True))
             else:
-                page = read_photo(client, data)
+                page = read_photo(api_key, data)
                 code = core.match_customer(page.delivery_company, customers)
                 photos.append(core.Photo(name, page, customer=code))
             seen.setdefault(digest, page)

@@ -1,12 +1,17 @@
-"""Membaca satu foto proforma invoice dengan Claude API."""
+"""Membaca satu foto proforma invoice dengan Gemini API (Interactions API, REST)."""
 import base64
 import io
+import os
+import time
 
+import requests
 from PIL import Image, ImageOps
 
 from schema import Page
 
-MODEL = "claude-sonnet-5-5"
+URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
+RETRY_WAIT = (10, 30)  # detik, untuk batas pemakaian (429) atau server sibuk (503)
 
 PROMPT = """Baca foto proforma invoice ini dan salin datanya apa adanya.
 - Angka Indonesia: "75.000" berarti 75000, dan "0,3" berarti 0.3.
@@ -27,17 +32,67 @@ def prepare_image(data: bytes) -> str:
     return base64.standard_b64encode(out.getvalue()).decode()
 
 
-def read_photo(client, data: bytes) -> Page:
-    response = client.messages.parse(
-        model=MODEL,
-        max_tokens=16000,
-        output_format=Page,
-        messages=[{"role": "user", "content": [
-            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                         "data": prepare_image(data)}},
+def gemini_schema() -> dict:
+    """Skema JSON dari Page tanpa $ref dan anyOf, agar sesuai dengan yang didukung Gemini."""
+    full = Page.model_json_schema()
+    definitions = full.pop("$defs", {})
+
+    def simplify(node):
+        if isinstance(node, list):
+            return [simplify(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        if "$ref" in node:
+            return simplify(definitions[node["$ref"].split("/")[-1]])
+        if "anyOf" in node:  # hanya dipakai untuk "tipe atau null"
+            kind = next(o["type"] for o in node["anyOf"] if o["type"] != "null")
+            rest = {k: v for k, v in node.items() if k != "anyOf"}
+            return {**simplify(rest), "type": [kind, "null"]}
+        result = {}
+        for key, value in node.items():
+            if key == "properties":  # kunci di sini adalah nama kolom, bukan kata kunci skema
+                result[key] = {name: simplify(sub) for name, sub in value.items()}
+            elif key != "title":
+                result[key] = simplify(value)
+        return result
+
+    return simplify(full)
+
+
+def _error_message(response) -> str:
+    try:
+        return response.json()["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        return response.text[:300]
+
+
+def read_photo(api_key: str, data: bytes) -> Page:
+    body = {
+        "model": MODEL,
+        "input": [
             {"type": "text", "text": PROMPT},
-        ]}],
+            {"type": "image", "data": prepare_image(data), "mime_type": "image/jpeg"},
+        ],
+        "response_format": {"type": "text", "mime_type": "application/json", "schema": gemini_schema()},
+        "store": False,  # jangan simpan percakapan di server
+    }
+    headers = {"x-goog-api-key": api_key, "Api-Revision": "2026-05-20"}
+    for wait in (*RETRY_WAIT, None):
+        response = requests.post(URL, headers=headers, json=body, timeout=180)
+        if response.status_code in (429, 503) and wait is not None:
+            time.sleep(wait)
+            continue
+        break
+    if response.status_code != 200:
+        raise RuntimeError(f"Gemini API menolak ({response.status_code}): {_error_message(response)}")
+    result = response.json()
+    if result.get("status") != "completed":
+        raise RuntimeError(f"Foto gagal dibaca (status: {result.get('status')})")
+    text = "".join(
+        part.get("text", "")
+        for step in result.get("steps", []) if step.get("type") == "model_output"
+        for part in step.get("content", []) if part.get("type") == "text"
     )
-    if response.stop_reason != "end_turn" or response.parsed_output is None:
-        raise RuntimeError(f"Foto gagal dibaca (stop_reason: {response.stop_reason})")
-    return response.parsed_output
+    if not text:
+        raise RuntimeError("Gemini tidak mengembalikan hasil bacaan")
+    return Page.model_validate_json(text)
